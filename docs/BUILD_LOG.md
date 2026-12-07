@@ -28,6 +28,7 @@ steps Sacha needs to take himself. Newest entries at the bottom of each section.
 | 4 | The fleet log said "no training" for the XGBoost baseline too, which is wrong. | It now says "trained from scratch" for XGBoost and "context loaded, no training" for TabPFN. That's actually a nice contrast in the demo. |
 | 5 | GitHub: the build environment's token was invalid, and a new repo can't be created from here. | Sacha creates an empty `sacha-l/tabpfn-predictive-maintenance`, then the code is pushed into it. |
 | 6 | The outlier-detection notebook cell (section 9) could not be checked at all without real weights. Its result handling (turning the scores into a list) is the most likely place for a small fix. | Flagged to check first when you run the notebook. |
+| 7 | Push to the new GitHub repo was refused (HTTP 403): the Claude GitHub App only has access to selected repositories, and new repos aren't added automatically. | Give the app access to this repo (GitHub → Settings → Applications → Claude → Configure → add the repo), then push again. |
 
 ## 💡 Aha moments (great workshop material)
 
