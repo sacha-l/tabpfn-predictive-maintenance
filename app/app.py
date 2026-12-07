@@ -97,8 +97,14 @@ if start:
     except Exception as exc:
         st.session_state.pop("sim", None)
         st.error(f"Could not start {BACKEND_LABELS[backend]}: {type(exc).__name__}: {str(exc).splitlines()[0]}")
-        st.info("TabPFN needs a one-time licence acceptance. See **README → Setting up TabPFN access**. "
-                "You can explore the demo right away with the XGBoost baseline.")
+        if backend == "api":
+            st.info("The API needs a Prior Labs token. Create one at "
+                    "https://platform.priorlabs.ai/account/api-keys, put `TABPFN_TOKEN=<your key>` in a `.env` "
+                    "file in the repo root, and restart the app. Or log in once in a terminal with "
+                    "`python -c \"import tabpfn_client; tabpfn_client.interactive_login()\"` (the key is cached).")
+        else:
+            st.info("TabPFN needs a one-time licence acceptance. See **README → Setting up TabPFN access**. "
+                    "You can explore the demo right away with the XGBoost baseline.")
 
 st.title("🛠️ Fleet Health")
 st.caption("Which engine needs attention next, and how long has each one got?")

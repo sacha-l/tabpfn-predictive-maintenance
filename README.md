@@ -39,8 +39,11 @@ The local model weights are free for non-commercial use but gated. You need to a
 
 1. Open https://huggingface.co/Prior-Labs/tabpfn_3_5 and accept the terms.
 2. Run `hf auth login`, or copy `.env.example` to `.env` and paste a Hugging Face read token as `HF_TOKEN`.
-3. For the **hosted API** (no GPU; newest models such as TabPFN-4; Thinking mode), get a token from Prior Labs
-   and set `TABPFN_TOKEN` in `.env`. API calls use credits; check `tabpfn_client.estimate_cost` before long runs.
+3. For the **hosted API** (no GPU; newest models such as TabPFN-4; Thinking mode), create a key at
+   https://platform.priorlabs.ai/account/api-keys and set `TABPFN_TOKEN=<key>` in `.env` (then restart the app).
+   Or log in once from a terminal, which caches the key:
+   `python -c "import tabpfn_client; tabpfn_client.interactive_login()"`.
+   API calls use credits; check `tabpfn_client.estimate_cost` before long runs.
 
 On a laptop CPU, the local package accepts up to about 5,000 context rows. The app and notebook subsample the
 history to stay under that. On a GPU or through the API, use the full history.
