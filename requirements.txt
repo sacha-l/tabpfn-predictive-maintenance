@@ -1,0 +1,15 @@
+# Core
+pandas>=2.0
+numpy>=1.26
+scikit-learn>=1.4
+xgboost>=2.0          # quantile regression baseline (multi-quantile needs 2.0+)
+matplotlib>=3.8
+streamlit>=1.40
+altair>=5.0
+# TabPFN (Prior Labs)
+tabpfn>=10.0          # local model; weights need a one-time licence acceptance
+tabpfn-client>=0.11   # hosted API, Thinking mode, newest models
+tabpfn-extensions[interpretability,unsupervised]>=0.6
+# Dev
+pytest>=8.0
+nbformat>=5.9

@@ -1,0 +1,8 @@
+.env
+data/*.txt
+__pycache__/
+.ipynb_checkpoints/
+.pytest_cache/
+benchmark/results.json
+*.egg-info/
+.venv/
