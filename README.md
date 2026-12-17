@@ -239,6 +239,13 @@ Training engines only: 4 engine-grouped folds, 10 random cycles (≤ 145 cycles 
 - Mean over the 4 folds; context rows are per fold. RMSE spread across folds (sd): XGBoost, default, all rows 0.6, XGBoost, default, context ≤ 500 rows 0.8, XGBoost, default, context ≤ 1,000 rows 0.6, XGBoost, default, context ≤ 2,500 rows 0.6, XGBoost, default, context ≤ 5,000 rows 0.6, TabPFN, local, context ≤ 500 rows 0.7, TabPFN, local, context ≤ 1,000 rows 0.8, TabPFN, local, context ≤ 2,500 rows 0.8, TabPFN, local, context ≤ 5,000 rows 1.3.
 <!-- sweep:end -->
 
+**What the sweep shows.** A 1,000-row context is TabPFN's best setting here, and it is why the app and notebook use
+it. With it, TabPFN beat XGBoost trained on *all* rows on RMSE and NASA score, and its 10–90% ranges hit the 80%
+target. Given the same 1,000 rows, XGBoost does clearly worse: TabPFN gets more out of little data. Larger contexts
+made TabPFN's ranges too narrow, as on the test set above. The gap between context sizes is not smooth (2,500 rows
+scored worse than 5,000), and the fold-to-fold spread is close to a cycle, so read this as "small contexts work
+best on this data", not as an exact optimum.
+
 **Reference points.** With the same 30-cycle features, a gradient-boosting project reports RMSE
 [13.6 on FD001](https://github.com/arielmelong/turbofan-rul), and a recent study reports
 [14.9 with an LSTM](https://arxiv.org/abs/2604.27234). Protocols differ, so compare with care.
