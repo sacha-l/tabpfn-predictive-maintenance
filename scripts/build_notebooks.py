@@ -34,6 +34,9 @@ from pathlib import Path
 # TabPFN (PyTorch) and XGBoost each bring their own OpenMP library. On macOS, with both loaded, a TabPFN
 # call after XGBoost can hang forever. One OpenMP thread avoids it, and costs little here.
 os.environ.setdefault("OMP_NUM_THREADS", "1")
+import warnings
+warnings.filterwarnings("ignore", message="X does not have valid feature names")   # harmless, from the SHAP cell
+warnings.filterwarnings("ignore", message="IProgress not found")                   # harmless progress-bar notice
 
 if "google.colab" in sys.modules:
     if not Path("tabpfn-predictive-maintenance").exists():
@@ -257,10 +260,10 @@ contrib.head(8).plot.barh(title="Effect on predicted remaining life (cycles)"); 
 
 TabPFN can also run **unsupervised**: it estimates how plausible each row is under the data it has seen, with no
 labels. A very low score flags an odd reading, for example a broken sensor, before it produces a bad prediction.
-We fit on 300 history rows and compare new rows with 100 *other* history rows: rows the model has already seen
+We fit on 300 history rows and compare new rows with 300 *other* history rows: rows the model has already seen
 always look more typical. This is the slowest cell.
 
-Read the **score** (a log-density, lower = odder) as well as the percentile. Every reading below all 100 reference
+Read the **score** (a log-density, lower = odder) as well as the percentile. Every reading below all 300 reference
 rows gets percentile 0, so the percentile can't tell a broken sensor from a merely unusual engine; the score can.
 Expect some real engines near the top too: an engine close to failure has readings the healthy history rarely shows."""),
 
@@ -269,7 +272,7 @@ from tabpfn import TabPFNClassifier
 from tabpfn_extensions.unsupervised import TabPFNUnsupervisedModel
 
 cols = ["s2", "s3", "s4", "s7", "s11", "s12"]
-sample = ctx[cols].sample(400, random_state=0).to_numpy(dtype=np.float32)
+sample = ctx[cols].sample(600, random_state=0).to_numpy(dtype=np.float32)
 fit_rows, reference = sample[:300], sample[300:]
 unsup = TabPFNUnsupervisedModel(tabpfn_clf=TabPFNClassifier(n_estimators=1), tabpfn_reg=TabPFNRegressor(n_estimators=1))
 unsup.fit(fit_rows)

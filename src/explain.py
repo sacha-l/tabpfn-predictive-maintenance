@@ -85,10 +85,11 @@ def outlier_scores(background: pd.DataFrame, rows: pd.DataFrame, n_permutations:
 
     The reference rows are NOT the rows the model was fitted on: rows a model
     has seen score as more typical than new rows, which would make every live
-    engine look unusual.
+    engine look unusual. Low means unusual, not broken: an engine close to
+    failure has genuinely unusual readings too.
     """
     sensor_cols = [c for c in rows.columns if c.startswith("s") and c[1:].isdigit()]
-    sample = background[sensor_cols].sample(min(len(background), 400), random_state=0)
+    sample = background[sensor_cols].sample(min(len(background), 600), random_state=0)
     fit_part, reference = sample.iloc[:300], sample.iloc[300:]
     if use_tabpfn:
         try:

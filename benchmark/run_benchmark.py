@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -37,7 +38,7 @@ sys.path.insert(0, str(ROOT))
 
 from benchmark.common import fmt_table, hardware, replace_readme_block, score  # noqa: E402
 from src.features import build_test_table, build_training_table, subsample_context  # noqa: E402
-from src.models import ApiTabPFN, LocalTabPFN, XGBoostQuantile, tune_xgboost  # noqa: E402
+from src.models import ApiTabPFN, LocalTabPFN, XGBoostQuantile, load_dotenv, tune_xgboost  # noqa: E402
 
 
 def evaluate(name, model, X_ctx, y_ctx, X_test, y_test, extra_seconds=0.0) -> dict:
@@ -63,6 +64,7 @@ def main() -> int:
     ap.add_argument("--skip-tabpfn", action="store_true")
     ap.add_argument("--update-readme", action="store_true", help="write the results table into README.md")
     args = ap.parse_args()
+    load_dotenv()
     max_rows = None if args.max_rows.lower() == "none" else int(args.max_rows)
     n_est = args.n_estimators if args.n_estimators == "auto" else int(args.n_estimators)
 
@@ -98,7 +100,8 @@ def main() -> int:
             notes.append(f"Local TabPFN did not run: {type(exc).__name__}: {str(exc).splitlines()[0]}")
             print(f"   skipped: {type(exc).__name__}")
     if args.api:
-        label = "TabPFN, API" + (", Thinking" if args.thinking else "")
+        label = f"TabPFN, API ({os.getenv('TABPFN_API_MODEL') or 'server default model'})" + (
+            ", Thinking" if args.thinking else "")
         print(f"→ {label}")
         try:
             results.append(evaluate(label, ApiTabPFN(thinking=args.thinking), X_all, y_all, X_test, y_test))

@@ -26,7 +26,7 @@ Fleet Health replays 20 live engines cycle by cycle, re-scores them after every 
 when one is running out of life.
 
 *The screenshots show local TabPFN on an Apple Silicon laptop with the default of 1,000 history rows as context
-([why 1,000](#how-much-context)).*
+(see [how much context](#how-much-context)).*
 
 ### See which engine needs attention first
 
@@ -204,6 +204,16 @@ Official FD001 test set (100 engines) · 2026-12-17 12:09 UTC · Apple Silicon (
 - TabPFN's fit does not train weights: it loads the context and pre-computes the KV cache.
 - Tuned XGBoost params: {'subsample': 0.8, 'n_estimators': 800, 'min_child_weight': 5, 'max_depth': 5, 'learning_rate': 0.03, 'colsample_bytree': 0.7}. Fit time includes 205 s of tuning.
 <!-- benchmark:end -->
+
+**What this shows.** On FD001, TabPFN with no tuning and a fit of a few seconds is level with XGBoost. Through the
+API (the server's default model, TabPFN-4 at the time of this run, given the full history) it had the lowest RMSE by
+a small margin, but default XGBoost had the better NASA score and the better-calibrated ranges. Tuning XGBoost made
+it slightly worse: with 100 test engines, differences of a few tenths of a cycle are noise, not a ranking.
+
+TabPFN's ranges were too narrow with the full history. A likely reason is that consecutive cycles of one engine are
+near-duplicates, so a large context looks like more independent evidence than it is. In a single notebook run, local
+TabPFN with a 1,000-row context did better than both models above on error and on calibration. The context sweep
+below tests that properly, on training engines only.
 
 ### How much context?
 
