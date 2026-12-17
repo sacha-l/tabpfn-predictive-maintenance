@@ -13,7 +13,7 @@ the remaining useful life (RUL) of every live engine in a single forward pass, w
 | 🛠️ **Fleet Health**: a live maintenance console (Streamlit) | `app/app.py` |
 | 🎓 **Workshop** notebook (exercises) + solutions | `notebooks/01_workshop.ipynb` · `notebooks/01_workshop_solutions.ipynb` |
 | 📊 **Benchmark**: TabPFN vs default and tuned XGBoost | `benchmark/run_benchmark.py` |
-| 🗒️ Workshop agenda · 5-minute demo script · build log | `docs/` |
+| 🗒️ Workshop agenda · 5-minute demo script | `docs/` |
 
 > **Demo, not a product.** The data is NASA's *simulated* C-MAPSS engines. The work-order export imitates a
 > maintenance notification; it is not a real SAP integration.
@@ -25,8 +25,8 @@ the remaining useful life (RUL) of every live engine in a single forward pass, w
 Fleet Health replays 20 live engines cycle by cycle, re-scores them after every cycle, and raises a work order
 when one is running out of life.
 
-*The screenshots show local TabPFN on an Apple Silicon laptop, with **History rows used as context** set to 1,000. The
-app's default is 5,000, which was [less accurate in our benchmark](#what-we-measured-on-this-dataset).*
+*The screenshots show local TabPFN on an Apple Silicon laptop with the default of 1,000 history rows as context
+([why 1,000](#how-much-context)).*
 
 ### See which engine needs attention first
 
@@ -54,16 +54,17 @@ app's default is 5,000, which was [less accurate in our benchmark](#what-we-meas
 - **Prediction against truth:** the shaded band is the 10–90% range and the dotted line is the true remaining life,
   known only because the data is simulated.
 - **Sensor trends:** see the key sensors drift as the engine degrades.
-- **Why this prediction?** shows how many cycles each feature added or removed.
+- **Why this prediction?** shows how many cycles each feature added or removed, compared with a typical engine in
+  the history.
 
 Switch between local TabPFN, the TabPFN API (optionally with Thinking) and XGBoost in the sidebar, then press
 **Start / reset simulation** to run the same scenario on another model.
 
-## Why TabPFN should be your first choice
+## Why start with TabPFN
 
 **For small and medium-sized tables, start with TabPFN and make every other model beat it.** Across public
 benchmarks, its default settings outperform tree ensembles that were tuned for hours, and it returns a full predictive
-distribution. It doesn't win on every dataset: [on this one, it is roughly level with XGBoost](#what-we-measured-on-this-dataset).
+distribution. It doesn't win on every dataset, so [measure it on yours](#benchmark), as we do here.
 
 Results on the 13 regression datasets (222 tasks) of the TabArena benchmark:
 
@@ -107,33 +108,11 @@ tree models do not.</sub>
 
 - **Large, grouped or temporal data.** On BeyondArena, tuned and ensembled MLPs still lead on these subsets. Below
   100,000 rows, TabPFN-3.5 matches the best baselines on grouped and temporal data
-  ([report, section 2.2](https://arxiv.org/abs/2609.17895)). That applies here, because we predict for unseen engines.
+  ([report, section 2.2](https://arxiv.org/abs/2609.17895)); its grouped results there use the group ID as a feature,
+  which the `group_col` option provides. Our data is grouped (many rows per engine) and we predict for unseen engines,
+  so this caveat applies here.
 - **Very low latency.** Tree models predict single rows far faster, especially on a CPU.
 - **Commercial use of the open weights.** Their licence doesn't allow it. Use the API or an enterprise licence.
-
-### What we measured on this dataset
-
-On the official FD001 test set, **TabPFN did not beat XGBoost on RMSE**, and the choice of context mattered a lot:
-
-| Model | Rows used | RMSE ↓ | NASA score ↓ | 10–90% coverage (target ≈ 0.80) |
-|---|---|---|---|---|
-| XGBoost, default | 20,631 | 19.4 | 968 | 0.74 |
-| XGBoost, tuned | 20,631 | **18.6** | 960 | 0.69 |
-| TabPFN, 1,000-row context | 1,000 | 20.1 | **935** | 0.73 |
-| TabPFN, 5,000-row limit (the default here) | 4,163 | 23.1 | 1,367 | 0.55 |
-
-- **More context made TabPFN worse.** We saw the same pattern on held-out training engines (four splits): RMSE rose from
-  19.1 to 20.9 and coverage fell from 0.80 to 0.60 between the 1,000-row and 5,000-row limits. A likely reason is that
-  rows from one engine are near-duplicates, so extra rows add confidence without adding new engines.
-- **TabPFN did more with little data.** On those same splits, with 1,000 rows each, it averaged RMSE 19.1 against 20.4
-  for default XGBoost. The splits vary by several cycles, so treat this as a hint, not proof.
-- **Better features probably matter more than the model here.** Other projects report
-  [13.6 with gradient boosting on 30-cycle windows](https://github.com/arielmelong/turbofan-rul) and
-  [14.9 with an LSTM](https://arxiv.org/abs/2604.27234). Their protocols differ from ours, but our 10-cycle features are
-  the first thing to improve.
-
-We ran the 5,000-row limit first, then chose 1,000 rows using the held-out engines. An early check had already shown us a
-test score at 1,000 rows, so that choice was not fully blind.
 
 ---
 
@@ -152,29 +131,32 @@ No TabPFN access yet? Pick **XGBoost (traditional baseline)** in the app's sideb
 
 ### Setting up TabPFN access (one time)
 
-The local model weights are free for non-commercial use but gated. You need to accept the licence once:
+The local weights are free for non-commercial use once you accept their licence. One Prior Labs API key covers both
+the local package and the hosted API:
 
-1. Open https://huggingface.co/Prior-Labs/tabpfn_3_5 and accept the terms.
-2. Run `hf auth login`, or copy `.env.example` to `.env` and paste a Hugging Face read token as `HF_TOKEN`.
-3. For the **hosted API** (no GPU; newest models such as TabPFN-4; Thinking mode), create a key at
-   https://platform.priorlabs.ai/account/api-keys and set `TABPFN_TOKEN=<key>` in `.env` (then restart the app).
-   Or log in once from a terminal, which caches the key:
-   `python -c "import tabpfn_client; tabpfn_client.interactive_login()"`.
-   API calls use credits; check `tabpfn_client.estimate_cost` before long runs.
+1. Sign in at https://ux.priorlabs.ai, accept the model licence on the **Licenses** tab, and copy your API key.
+2. Copy `.env.example` to `.env` and set `TABPFN_TOKEN=<your key>`. (Alternatively, run any TabPFN code once in a
+   terminal: it opens the login page and caches the key.) In Colab, store the key as a secret named `TABPFN_TOKEN`.
+3. The first local run downloads the weights; after that the package works offline.
 
-On a laptop CPU, the local package accepts up to about 5,000 context rows. The app and notebook subsample the
-history to stay under that. On a GPU or through the API, use the full history.
+The **hosted API** (no GPU; the newest models such as TabPFN-4; Thinking mode) uses the same key and costs credits:
+check `tabpfn_client.estimate_cost` before long runs.
+
+On a laptop CPU, local TabPFN accepts up to about 5,000 context rows. The app and notebook use 1,000 by default
+([why](#how-much-context)). On a GPU or through the API you can pass more.
 
 ---
 
 ## The idea in 60 seconds
 
-1. **Sequences become a table.** Each (engine, cycle) is one snapshot row: current sensor values, plus 10-cycle
-   rolling means and slopes, so the row "remembers" the recent past. The target is cycles until failure (capped at 125).
+1. **Sequences become a table.** Each (engine, cycle) is one snapshot row: current values of the 14 informative
+   sensors, plus their 30-cycle rolling means and slopes, so the row "remembers" the recent past. The target is
+   cycles until failure, capped at 125 (the usual piecewise-linear target for C-MAPSS).
 2. **History is context, not training data.** 80 engines that already ran to failure form the context. TabPFN
-   was pre-trained once, by Prior Labs, on millions of synthetic tables. `fit()` changes no weights.
-3. **Ranges drive decisions.** TabPFN returns a predictive distribution. Work orders trigger on the *pessimistic*
-   end (10th percentile), because a late warning means a breakdown.
+   was pre-trained once, by Prior Labs, on synthetic tables only. `fit()` changes no weights.
+3. **Ranges drive decisions.** TabPFN returns a predictive distribution: we show its mean as the best guess and the
+   10th–90th percentiles as the range. Work orders trigger on the *pessimistic* end (10th percentile), because a late
+   warning means a breakdown.
 4. **The fleet keeps moving.** Each tick, new readings arrive and every engine is re-scored, cheaply, thanks to
    the KV cache. When an engine fails, its run joins the context. Still no training.
 
@@ -186,7 +168,7 @@ past: regression on a table. Forecasting the sensor curves themselves would be a
 | Feature | Where |
 |---|---|
 | In-context learning: no training, no tuning | everywhere; compare the event log for TabPFN vs XGBoost |
-| Predictive distributions (`output_type="quantiles"`) | ranges, risk ranking, work-order trigger |
+| Predictive distributions (`output_type="main"`: mean + quantiles in one pass) | best guess, ranges, risk ranking, work-order trigger |
 | KV cache (`fit_mode="fit_with_cache"`) | fast re-scoring each tick |
 | Interpretability (`tabpfn-extensions` + shapiq) | "Why this prediction?", work-order drivers, notebook §8 |
 | Unsupervised outlier detection (`TabPFNUnsupervisedModel`) | "Scan latest readings", notebook §9 |
@@ -194,31 +176,51 @@ past: regression on a table. Forecasting the sensor curves themselves would be a
 
 ## Benchmark
 
-`python benchmark/run_benchmark.py` writes `benchmark/results.md`. Every number in this section must come from that file.
+Every number here is written by the scripts, not typed by hand:
 
-**Measured** (official FD001 test set, 100 engines, Apple Silicon, 10 Dec 2026):
+```bash
+python benchmark/run_benchmark.py --update-readme    # official test set: XGBoost (default, tuned) vs TabPFN
+python benchmark/context_sweep.py --update-readme    # context size, chosen on training engines only
+```
 
-| Model | RMSE (cycles) ↓ | NASA score ↓ | 10–90% coverage (target ≈ 0.80) | Fit time |
-|---|---|---|---|---|
-| XGBoost, default settings | 19.4 | 968 | 0.74 | 3 s |
-| XGBoost, tuned (20-candidate search × 4 folds) | 18.6 | 960 | 0.69 | 207 s (incl. tuning) |
-| TabPFN, local, 5,000-row limit (default) | 23.1 | 1,367 | 0.55 | 153 s (incl. first model download) |
-| TabPFN, local, `--max-rows 1000` | 20.1 | 935 | 0.73 | 9 s |
+**How we score.** Models are trained on remaining life capped at 125 cycles. RMSE and the NASA score use the
+official, uncapped truth. We also report RMSE against the capped truth, the convention in many C-MAPSS papers, so
+the numbers compare with either kind of publication. Coverage of the 10–90% range is measured against the capped
+truth: no model trained on a capped target can predict more than 125, so the 11 test engines with more life left
+would otherwise count as misses for every model. The best guess is each model's predicted mean.
 
-The last row comes from a second run, saved in `benchmark/results_context_1000.md`. See
-[what we measured on this dataset](#what-we-measured-on-this-dataset) for what these numbers mean.
+### Official FD001 test set
+
+<!-- benchmark:start -->
+*Run `python benchmark/run_benchmark.py --update-readme` to fill this table.*
+<!-- benchmark:end -->
+
+### How much context?
+
+Rows of one engine are near-duplicates, so a bigger context is not automatically better for TabPFN. We pick the
+context size on the 100 training engines only (4 engine-grouped folds, 10 random cycles per held-out engine with at
+most 145 cycles left, like the test set), never on the test set:
+
+<!-- sweep:start -->
+*Run `python benchmark/context_sweep.py --update-readme` to fill this table.*
+<!-- sweep:end -->
+
+**Reference points.** With the same 30-cycle features, a gradient-boosting project reports RMSE
+[13.6 on FD001](https://github.com/arielmelong/turbofan-rul), and a recent study reports
+[14.9 with an LSTM](https://arxiv.org/abs/2604.27234). Protocols differ, so compare with care.
 
 ## Path to production (not built here)
 
 In a real deployment, the scheduled scoring job reads sensor snapshots from the plant's data platform. It calls
-TabPFN through the hosted API or a private-cloud deployment (AWS SageMaker, Azure AI Foundry, Google Vertex AI,
-Databricks, Snowflake). Then it writes notifications into the maintenance system. SAP customers can use TabPFN
-in **SAP AI Core**. For very low-latency needs, Prior Labs' enterprise *Fast Inference Mode* distils TabPFN
-into a compact model.
+TabPFN through the hosted API or a private-cloud deployment (for example AWS SageMaker or Azure AI Foundry, or from
+Databricks). Then it writes notifications into the maintenance system. SAP customers can use TabPFN in
+**SAP AI Core**. For very low latency, Prior Labs' distillation engine (part of the Commercial Enterprise License)
+turns TabPFN into a compact, dataset-specific MLP or tree ensemble.
 
 ## What's next
 
 - **TabPFN-4** (Dec 2026, API-only for now): up to 10M context rows, so the full history of a large fleet fits.
+- **`group_col`** to tell TabPFN which rows belong to the same engine (see Prior Labs' docs on grouped data).
 - **TabPFN-TS** to forecast the sensor curves themselves.
 - Prior Labs' **MCP server** lets an AI assistant call TabPFN directly ("which engines need service this week?").
 - Harder C-MAPSS subsets (FD002–FD004: six operating conditions, two fault modes).
@@ -235,6 +237,7 @@ into a compact model.
 ## Development
 
 ```bash
-pytest                                  # features, splits, simulator and an app smoke test (baseline backend)
+pytest                                  # features, metrics, models, simulator and an app smoke test (baseline backend)
 python scripts/build_notebooks.py       # regenerate both notebooks from one source
+python benchmark/run_benchmark.py --skip-tabpfn   # XGBoost only, no TabPFN access needed
 ```

@@ -65,8 +65,9 @@ with st.sidebar:
                                  help="More forward passes = slightly better, slower.")
     threshold = st.slider("Raise a work order when the pessimistic estimate is below (cycles)", 5, 60, 20)
     lead = st.slider("A warning counts as 'in time' if it comes at least (cycles) before failure", 1, 40, 10)
-    ctx_rows = st.select_slider("History rows used as context", options=[1000, 2500, 5000, 10000, "all"], value=5000,
-                                help="On a laptop CPU keep this ≤ 5,000. On a GPU or through the API you can use all.")
+    ctx_rows = st.select_slider("History rows used as context", options=[500, 1000, 2500, 5000, "all"], value=1000,
+                                help="Rows of the 80 history engines given to the model. On a laptop CPU, local TabPFN "
+                                     "accepts up to 5,000. More rows is not automatically better: see the README.")
     explain_orders = st.checkbox("Explain each work order (top drivers)", value=True)
     seed = st.number_input("Scenario seed", 0, 999, 0, help="Which engines are 'live' and where they start.")
     start = st.button("▶ Start / reset simulation", type="primary", use_container_width=True)
@@ -103,7 +104,8 @@ if start:
                     "file in the repo root, and restart the app. Or log in once in a terminal with "
                     "`python -c \"import tabpfn_client; tabpfn_client.interactive_login()\"` (the key is cached).")
         else:
-            st.info("TabPFN needs a one-time licence acceptance. See **README → Setting up TabPFN access**. "
+            st.info("Local TabPFN needs a one-time licence acceptance on your Prior Labs account, then a "
+                    "`TABPFN_TOKEN` in `.env`. See **README → Setting up TabPFN access**. "
                     "You can explore the demo right away with the XGBoost baseline.")
 
 st.title("🛠️ Fleet Health")
@@ -172,7 +174,7 @@ with tab_fleet:
     view = pd.DataFrame({
         "Engine": ft.index,
         "Status": [status_label(r.q10, r.status, sim.threshold) for r in ft.itertuples()],
-        "Cycles left (best guess)": ft["q50"].round(0).to_numpy(),
+        "Cycles left (best guess)": ft["mean"].round(0).to_numpy(),
         "Likely range (10–90%)": [f"{r.q10:.0f} – {r.q90:.0f}" for r in ft.itertuples()],
         "Engine cycle": ft["cycle"].to_numpy(),
         "Work order": ft["work_order"].to_numpy(),
@@ -194,7 +196,7 @@ with tab_fleet:
             if not snap.empty:
                 scores, method = outlier_scores(sim.context[sim.feature_columns], snap[sim.feature_columns],
                                                 use_tabpfn=backend == "local")
-                st.session_state.outliers = dict(zip(snap["unit"].astype(int), scores.to_numpy()))
+                st.session_state.outliers = dict(zip(snap["unit"].astype(int), scores.to_numpy(), strict=True))
                 st.session_state.outlier_method = method
                 st.rerun()
     if "outlier_method" in st.session_state and "outliers" in st.session_state:
@@ -206,9 +208,9 @@ with tab_orders:
     if wo.empty:
         st.info("No work orders yet. Advance time until an engine runs low on remaining life.")
     else:
-        st.dataframe(wo[["id", "unit", "status", "engine_cycle", "q10", "q50", "q90", "drivers", "note"]].rename(columns={
+        st.dataframe(wo[["id", "unit", "status", "engine_cycle", "q10", "best_guess", "q90", "drivers", "note"]].rename(columns={
             "id": "Work order", "unit": "Engine", "status": "Status", "engine_cycle": "Raised at engine cycle",
-            "q10": "Pessimistic", "q50": "Best guess", "q90": "Optimistic", "drivers": "Top drivers", "note": "Outcome"}),
+            "q10": "Pessimistic (10%)", "best_guess": "Best guess", "q90": "Optimistic (90%)", "drivers": "Top drivers", "note": "Outcome"}),
             hide_index=True, use_container_width=True)
         open_units = [int(u) for u in wo.loc[wo["status"] == "open", "unit"]]
         if open_units:
@@ -223,7 +225,7 @@ with tab_orders:
             "Notification type": "Malfunction report (mock)",
             "Equipment": "ENGINE-" + wo["unit"].astype(str).str.zfill(3),
             "Priority": ["1 - Very high" if q <= sim.threshold / 2 else "2 - High" for q in wo["q10"]],
-            "Description": [f"Predicted remaining life {r.q50:.0f} cycles (likely {r.q10:.0f}-{r.q90:.0f}). "
+            "Description": [f"Predicted remaining life {r.best_guess:.0f} cycles (likely {r.q10:.0f}-{r.q90:.0f}). "
                             f"Drivers: {r.drivers}" for r in wo.itertuples()],
             "Due within (cycles)": wo["q10"].round(0).astype(int),
             "Status": wo["status"],
@@ -242,14 +244,14 @@ with tab_engine:
     if not hist.empty:
         base = alt.Chart(hist).encode(x=alt.X("cycle:Q", title="Engine cycle"))
         band = base.mark_area(opacity=0.25).encode(y=alt.Y("q10:Q", title="Remaining life (cycles)"), y2="q90:Q")
-        line = base.mark_line().encode(y="q50:Q")
+        line = base.mark_line().encode(y="mean:Q")
         layers = [band, line, alt.Chart(pd.DataFrame({"y": [sim.threshold]})).mark_rule(strokeDash=[4, 4]).encode(y="y:Q")]
         if show_truth:
             layers.append(base.mark_line(strokeDash=[2, 2], color="gray").encode(
                 y=alt.Y("truth:Q")).transform_calculate(truth=f"min(datum.rul_true, {DEFAULT_RUL_CAP})"))
         st.altair_chart(alt.layer(*layers).properties(height=280), use_container_width=True)
         st.caption("Shaded: 10–90% range. Line: best guess. Dashed line: work-order threshold. "
-                   "Grey dotted: truth (capped at 125).")
+                   "Grey dotted: true remaining life (capped at 125, like the training target).")
 
     live = sim.live[(sim.live["unit"] == unit) & (sim.live["cycle"] <= sim.cycle[unit])]
     sensors = [c for c in ["s4", "s11", "s12", "s7"] if c in live.columns]
@@ -257,7 +259,7 @@ with tab_engine:
         norm = live[["cycle", *sensors]].melt("cycle", var_name="sensor", value_name="value")
         norm["value"] = norm.groupby("sensor")["value"].transform(lambda v: (v - v.mean()) / (v.std() or 1))
         st.altair_chart(alt.Chart(norm).mark_line().encode(
-            x="cycle:Q", y=alt.Y("value:Q", title="Sensor (standardised)"), color="sensor:N").properties(height=220),
+            x=alt.X("cycle:Q", title="Engine cycle"), y=alt.Y("value:Q", title="Sensor (standardised)"), color="sensor:N").properties(height=220),
             use_container_width=True)
         st.caption("Key sensors so far: temperatures (s4) and pressures/ratios (s7, s11, s12) drift as the compressor degrades.")
 
@@ -274,7 +276,8 @@ with tab_engine:
             y=alt.Y("feature:N", sort="-x"),
             color=alt.condition("datum.contribution < 0", alt.value("#c2410c"), alt.value("#2563eb"))
         ).properties(height=260), use_container_width=True)
-        st.caption(f"{method}. Negative (orange) = pulls the estimate toward failure.")
+        st.caption(f"{method}, relative to a typical engine in the history. "
+                   "Negative (orange) = pulls the estimate toward failure.")
 
 # ---------------------------------------------------------------- log
 with tab_log:
@@ -285,18 +288,19 @@ with tab_how:
     st.markdown(
         f"""
 **1 · History is context, not training data.** {len(sim.history['unit'].unique())} engines that already ran to
-failure form a table of snapshots: sensor values, 10-cycle rolling means and trends, and the remaining life
-that followed. TabPFN was pre-trained once, by Prior Labs, on millions of *synthetic* tables. It reads our table
+failure form a table of snapshots: sensor values, 30-cycle rolling means and trends, and the remaining life
+that followed. TabPFN was pre-trained once, by Prior Labs, on *synthetic* tables only. It reads our table
 as context and predicts in one forward pass. `fit()` doesn't change any weights.
 
 **2 · Every tick, the fleet is re-scored.** With `fit_mode="fit_with_cache"`, the history's attention
 cache is computed once, so scoring the live engines is cheap. That's the production pattern: fit once, score often.
 
-**3 · Ranges, not single numbers.** TabPFN returns a full predictive distribution; we use the 10th, 50th and 90th
-percentiles. Work orders trigger on the *pessimistic* end, because a late warning means a breakdown.
+**3 · Ranges, not single numbers.** TabPFN returns a full predictive distribution; we show its mean as the best
+guess and the 10th–90th percentiles as the range. Work orders trigger on the *pessimistic* end (10th percentile),
+because a late warning means a breakdown.
 
-**4 · When an engine fails, the history grows.** Its full run joins the context and the model is re-fitted
-in seconds. Compare that with the XGBoost baseline, which is trained from scratch each time.
+**4 · When an engine fails, the history grows.** Its full run joins the context and TabPFN is re-fitted, which
+only rebuilds the context and its cache. The XGBoost baseline is trained from scratch each time.
 
 **5 · Why not time-series forecasting?** We predict *how long is left* from a snapshot of the recent past
 (regression on a table). Forecasting the sensor curves themselves would be a job for TabPFN-TS.

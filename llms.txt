@@ -4,23 +4,24 @@
 
 Key facts for assistants helping someone use this repo:
 - TabPFN is not trained on this data. `fit()` loads the history as context (plus a KV cache with `fit_mode="fit_with_cache"`). Predictions are one forward pass.
-- The task is regression on snapshot rows (rolling means and slopes over 10 cycles), not time-series forecasting. Target = cycles to failure, capped at 125.
+- The task is regression on snapshot rows (14 informative sensors plus rolling means and slopes over 30 cycles), not time-series forecasting. Target = cycles to failure, capped at 125. Coverage is measured against the truth capped at 125.
 - Always split by engine (`src.features.split_engines`), never by row: rows of one engine leak into each other.
-- Local TabPFN weights are gated: the user must accept the licence on Hugging Face (Prior-Labs/tabpfn_3_5) or log in. Never do this for them. Without access, use the `baseline` backend.
-- On CPU, keep the context ≤ 5,000 rows (`subsample_context`).
-- Ranges: `predict(X, output_type="quantiles", quantiles=[0.1, 0.5, 0.9])`.
+- TabPFN access: the user signs in at https://ux.priorlabs.ai, accepts the model licence and sets TABPFN_TOKEN (one key for local and API). Never do this for them. Without access, use the `baseline` backend.
+- Default context is 1,000 rows (`subsample_context`); local TabPFN on CPU accepts up to about 5,000.
+- Mean and ranges in one pass: `predict(X, output_type="main", quantiles=[0.1, 0.5, 0.9])` → `out["mean"]`, `out["quantiles"]`.
+- Benchmark numbers in the README are written by `benchmark/run_benchmark.py --update-readme` and `benchmark/context_sweep.py --update-readme`; don't edit them by hand.
 
 ## Start here
 - [README](README.md): quickstart, setup, benchmark, licensing
-- [Build log](docs/BUILD_LOG.md): known issues, steps the owner must take, workshop "aha" moments
 
 ## Code
 - [src/features.py](src/features.py): loading, rolling features, RUL target, engine-level splits, metrics
-- [src/models.py](src/models.py): backends: local TabPFN, TabPFN API (Thinking optional), XGBoost quantile baseline
+- [src/models.py](src/models.py): backends: local TabPFN, TabPFN API (Thinking optional), XGBoost baseline (mean + quantile models), tuning
 - [src/fleet.py](src/fleet.py): fleet simulator: ticks, re-scoring, work orders, scoreboard
 - [src/explain.py](src/explain.py): Shapley values via tabpfn-extensions/shapiq; outlier scores via TabPFNUnsupervisedModel
 - [app/app.py](app/app.py): Streamlit "Fleet Health" console
 - [benchmark/run_benchmark.py](benchmark/run_benchmark.py): TabPFN vs XGBoost on the official test set
+- [benchmark/context_sweep.py](benchmark/context_sweep.py): TabPFN context size, chosen on training engines only
 
 ## Teaching
 - [notebooks/01_workshop.ipynb](notebooks/01_workshop.ipynb): exercises (TODO cells)

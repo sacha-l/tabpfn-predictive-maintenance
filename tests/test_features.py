@@ -3,8 +3,8 @@ import pandas as pd
 import pytest
 
 from src.features import (
-    add_rolling_features, add_rul, build_test_table, build_training_table,
-    interval_coverage, nasa_score, rmse, split_engines, subsample_context, DATA_DIR,
+    add_rolling_features, add_rul, build_test_table, build_training_table, cap_truth,
+    interval_coverage, nasa_score, rmse, split_engines, subsample_context, DATA_DIR, SETTINGS,
 )
 
 HAS_DATA = (DATA_DIR / "train_FD001.txt").exists()
@@ -54,6 +54,9 @@ def test_metrics():
     # Late predictions (too optimistic) cost more than early ones of the same size.
     assert nasa_score([50], [60]) > nasa_score([50], [40])
     assert interval_coverage([1, 5, 9], [0, 0, 0], [6, 6, 6]) == pytest.approx(2 / 3)
+    # Coverage is measured on the capped scale the model was trained on.
+    assert cap_truth([100, 140], cap=125).tolist() == [100, 125]
+    assert interval_coverage(cap_truth([140]), [110], [125]) == 1.0
 
 
 @pytest.mark.skipif(not HAS_DATA, reason="run scripts/download_data.py first")
@@ -62,5 +65,7 @@ def test_real_data_shapes():
     assert table["unit"].nunique() == 100
     assert "rul" in table and table["rul"].max() == 125
     assert "s1" not in spec.base_columns          # constant sensor dropped
+    assert not set(SETTINGS) & set(spec.base_columns)   # single operating condition: settings are noise
+    assert len(spec.base_columns) == 14            # the 14 informative sensors used in the C-MAPSS literature
     test = build_test_table(spec)
     assert len(test) == 100 and test["rul_true"].notna().all()

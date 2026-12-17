@@ -38,7 +38,7 @@ class WorkOrder:
     raised_at_tick: int
     engine_cycle: int
     q10: float
-    q50: float
+    best_guess: float
     q90: float
     drivers: str = ""
     status: str = "open"           # open → caught | late | serviced
@@ -52,7 +52,7 @@ class FleetSimulator:
     table: pd.DataFrame            # full training table with features + rul + rul_true
     spec: FeatureSpec
     live_fraction: float = 0.2
-    max_context_rows: int | None = 5000
+    max_context_rows: int | None = 1000
     threshold: float = 20.0        # raise a work order when q10 ≤ threshold (cycles)
     lead_cycles: int = 10          # a warning counts as "in time" if raised ≥ this many cycles before failure
     seed: int = 0
@@ -113,7 +113,8 @@ class FleetSimulator:
         snap = snap.assign(**{c: pred[c].to_numpy() for c in pred.columns})
         for _, r in snap.iterrows():
             self.predictions.append(dict(tick=self.tick_count, unit=int(r.unit), cycle=int(r.cycle),
-                                         q10=r.q10, q50=r.q50, q90=r.q90, rul_true=int(r.rul_true)))
+                                         mean=r["mean"], q10=r.q10, q50=r.q50, q90=r.q90,
+                                         rul_true=int(r.rul_true)))
         self._raise_work_orders(snap)
         return snap
 
@@ -164,10 +165,10 @@ class FleetSimulator:
                     except Exception as exc:  # explanations are a bonus, never block an alert
                         drivers = f"(explanation unavailable: {type(exc).__name__})"
                 wo = WorkOrder(id=f"WO-{len(self.work_orders) + 1:04d}", unit=u, raised_at_tick=self.tick_count,
-                               engine_cycle=int(r.cycle), q10=round(r.q10, 1), q50=round(r.q50, 1),
+                               engine_cycle=int(r.cycle), q10=round(r.q10, 1), best_guess=round(r["mean"], 1),
                                q90=round(r.q90, 1), drivers=drivers, true_rul_when_raised=int(r.rul_true))
                 self.work_orders.append(wo)
-                self.log(f"{wo.id} raised for engine {u}: ~{r.q50:.0f} cycles left "
+                self.log(f"{wo.id} raised for engine {u}:  ~{r["mean"]:.0f} cycles left "
                          f"(likely {r.q10:.0f}–{r.q90:.0f})")
 
     def _handle_failure(self, unit: int) -> None:
@@ -197,8 +198,9 @@ class FleetSimulator:
         latest = p.sort_values("tick").groupby("unit").tail(1).set_index("unit")
         latest["status"] = [self.status[u] for u in latest.index]
         latest["work_order"] = [(self._open_order(u).id if self._open_order(u) else "") for u in latest.index]
-        return latest.sort_values(["status", "q10"], key=lambda s: s.map({"running": 0}).fillna(1)
-                                  if s.name == "status" else s)
+        # Running engines first, most at-risk (lowest pessimistic estimate) on top.
+        latest["_not_running"] = latest["status"] != "running"
+        return latest.sort_values(["_not_running", "q10"]).drop(columns="_not_running")
 
     def prediction_history(self, unit: int) -> pd.DataFrame:
         p = pd.DataFrame(self.predictions)
