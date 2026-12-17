@@ -31,6 +31,9 @@ notebook access. A free Colab CPU is enough; a GPU is faster."""),
 ("code", f"""# Setup: works locally (from the repo root or notebooks/) and in Google Colab
 import os, sys, time
 from pathlib import Path
+# TabPFN (PyTorch) and XGBoost each bring their own OpenMP library. On macOS, with both loaded, a TabPFN
+# call after XGBoost can hang forever. One OpenMP thread avoids it, and costs little here.
+os.environ.setdefault("OMP_NUM_THREADS", "1")
 
 if "google.colab" in sys.modules:
     if not Path("tabpfn-predictive-maintenance").exists():
@@ -45,7 +48,7 @@ if "google.colab" in sys.modules:
 
 ROOT = next(p for p in [Path.cwd(), Path.cwd().parent, Path("tabpfn-predictive-maintenance")] if (p / "src").exists())
 os.chdir(ROOT); sys.path.insert(0, str(ROOT.resolve()))
-!python scripts/download_data.py
+!{{sys.executable}} scripts/download_data.py
 
 import numpy as np, pandas as pd, matplotlib.pyplot as plt
 from src.features import (load_raw, build_training_table, build_test_table, split_engines,
@@ -255,7 +258,11 @@ contrib.head(8).plot.barh(title="Effect on predicted remaining life (cycles)"); 
 TabPFN can also run **unsupervised**: it estimates how plausible each row is under the data it has seen, with no
 labels. A very low score flags an odd reading, for example a broken sensor, before it produces a bad prediction.
 We fit on 300 history rows and compare new rows with 100 *other* history rows: rows the model has already seen
-always look more typical. This is the slowest cell."""),
+always look more typical. This is the slowest cell.
+
+Read the **score** (a log-density, lower = odder) as well as the percentile. Every reading below all 100 reference
+rows gets percentile 0, so the percentile can't tell a broken sensor from a merely unusual engine; the score can.
+Expect some real engines near the top too: an engine close to failure has readings the healthy history rarely shows."""),
 
 ("code", """import torch
 from tabpfn import TabPFNClassifier
@@ -272,9 +279,12 @@ latest[0, 2] += 40      # simulate a faulty temperature sensor (s4) on the first
 scores = unsup.outliers(torch.tensor(np.vstack([reference, latest])), n_permutations=2)
 scores = (scores.detach().cpu().numpy() if hasattr(scores, "detach") else np.asarray(scores)).ravel()
 ref_scores, new_scores = scores[:len(reference)], scores[len(reference):]
-percentile = pd.Series((new_scores[:, None] > ref_scores[None, :]).mean(axis=1) * 100, index=test.unit)
-print(f"Engine {test.unit.iloc[0]} has the faked fault. Least typical readings (percentile vs history, lower = odder):")
-percentile.sort_values().head(3).round(0)"""),
+percentile = (new_scores[:, None] > ref_scores[None, :]).mean(axis=1) * 100
+result = pd.DataFrame({"score": new_scores.astype(float).round(1), "percentile": percentile.round(0),
+                       "true_rul": y_test.to_numpy()}, index=test.unit)
+print(f"Engine {test.unit.iloc[0]} has the faked fault. History rows score {ref_scores.min():.1f} to {ref_scores.max():.1f}.")
+print("Least typical latest readings (lower score = odder):")
+result.sort_values("score").head(5)"""),
 
 ("md", """## 7 · Where to go next
 
