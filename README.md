@@ -250,6 +250,33 @@ best on this data", not as an exact optimum.
 [13.6 on FD001](https://github.com/arielmelong/turbofan-rul), and a recent study reports
 [14.9 with an LSTM](https://arxiv.org/abs/2604.27234). Protocols differ, so compare with care.
 
+## Limitations and lessons from building this
+
+What we found while building and benchmarking this demo, good and bad. Each finding links to the measurement or the fix.
+
+**Model behaviour on this data**
+
+- **More context is not always better.** With the full engine history as context, TabPFN's 10–90% ranges were too
+  narrow ([test set](#official-fd001-test-set), [sweep](#how-much-context)). Rows from one engine are near-duplicates,
+  so a large context looks like more independent evidence than it is. A 1,000-row context hit the coverage target.
+- **The best context size has to be measured.** Results did not change smoothly with context size, and the
+  fold-to-fold spread is close to a cycle. Pick it on held-out groups (`benchmark/context_sweep.py`), never on the test set.
+- **No outright win on the official test set.** TabPFN through the API had the lowest error by a small margin, but
+  default XGBoost had the better NASA score and better-calibrated ranges. With 100 test engines, small gaps are noise.
+- **"Unusual" is not "broken".** The unsupervised check flags worn engines close to failure as well as faulty
+  sensors, so read its score next to the predicted remaining life.
+
+**Developer experience**
+
+| What happened | Fix in this repo | What would help newcomers |
+|---|---|---|
+| On macOS the first TabPFN call hung with no error once XGBoost was loaded: PyTorch and XGBoost each bring an OpenMP runtime. | `src/__init__.py` and the notebook set `OMP_NUM_THREADS=1` on macOS before either library loads. | A warning, or a troubleshooting entry for mixing TabPFN with XGBoost or LightGBM on macOS. |
+| Started from Streamlit, TabPFN raised "No TabPFN access token found": there is no terminal for the interactive login. | The app explains the key setup; `.env` holds `TABPFN_TOKEN`. | Name the login page and the environment variable in the error message itself. |
+| The API row didn't say which model ran. The server's default (TabPFN-4 at the time) appeared only in the cost estimate. | The benchmark labels the row with `TABPFN_API_MODEL`, or "server default model". | Return the model version with each fit or prediction. |
+| On CPU, local TabPFN refuses tables above about 5,000 rows unless you override its guard. | Contexts are subsampled per engine; the API takes the full history. | Already documented; the context sweep shows a smaller context can also be more accurate. |
+| Outlier percentiles all tied at 0 for anything below every reference row, so a worn engine looked like the faulty one. | Raw score and true remaining life are printed next to the percentile, with 300 held-out reference rows. | A worked example that shows how to read the scores. |
+| Our own mistakes, kept here because they make good workshop material: coverage scored against uncapped truth, 10-cycle windows, and a weak XGBoost baseline. | Fixed. See [how we score](#benchmark). | Check the metric and the baseline before you trust any comparison. |
+
 ## Path to production (not built here)
 
 In a real deployment, the scheduled scoring job reads sensor snapshots from the plant's data platform. It calls
